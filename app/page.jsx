@@ -2,8 +2,8 @@
 
 import { useState, useEffect } from 'react';
 
-// FLAW #4: Authorization decided entirely on the client — anyone can flip this to true
-const isAdmin = true;
+// Do not hardcode admin privileges on the client.
+const isAdmin = false;
 
 export default function FeedbackPage() {
   const [feedbackList, setFeedbackList] = useState([]);
@@ -24,7 +24,12 @@ export default function FeedbackPage() {
   async function handleSubmit(e) {
     e.preventDefault();
     setStatus('Submitting...');
-    // FLAW #2: No client-side validation either — any shape/length goes
+    // Basic client-side validation to avoid obvious bad requests
+    if (!name || name.length > 100 || !text || text.length < 5 || text.length > 1000) {
+      setStatus('Validation error');
+      return;
+    }
+
     await fetch('/api/feedback', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -37,11 +42,14 @@ export default function FeedbackPage() {
   }
 
   async function handleDelete(id) {
-    // FLAW #4: Sends isAdmin from client; server trusts it without real auth
+    const token = typeof window !== 'undefined' ? localStorage.getItem('admin_token') : null;
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
     await fetch('/api/feedback', {
       method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, isAdmin }),
+      headers,
+      body: JSON.stringify({ id }),
     });
     loadFeedback();
   }
@@ -87,8 +95,7 @@ export default function FeedbackPage() {
             <span style={{ color: '#888', marginLeft: '1rem', fontSize: '0.85rem' }}>
               {item.createdAt}
             </span>
-            {/* FLAW #3: Stored XSS — item.text rendered as raw HTML */}
-            <p dangerouslySetInnerHTML={{ __html: item.text }} />
+            <p>{item.text}</p>
             {isAdmin && (
               <button
                 onClick={() => handleDelete(item.id)}
