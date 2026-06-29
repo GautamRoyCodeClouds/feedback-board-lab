@@ -2,9 +2,6 @@
 
 import { useState, useEffect } from 'react';
 
-// FLAW #4: Authorization decided entirely on the client — anyone can flip this to true
-const isAdmin = true;
-
 export default function FeedbackPage() {
   const [feedbackList, setFeedbackList] = useState([]);
   const [name, setName] = useState('');
@@ -24,12 +21,15 @@ export default function FeedbackPage() {
   async function handleSubmit(e) {
     e.preventDefault();
     setStatus('Submitting...');
-    // FLAW #2: No client-side validation either — any shape/length goes
-    await fetch('/api/feedback', {
+    const res = await fetch('/api/feedback', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, text }),
     });
+    if (!res.ok) {
+      setStatus('Submission failed — check your input.');
+      return;
+    }
     setName('');
     setText('');
     setStatus('Submitted!');
@@ -37,12 +37,22 @@ export default function FeedbackPage() {
   }
 
   async function handleDelete(id) {
-    // FLAW #4: Sends isAdmin from client; server trusts it without real auth
-    await fetch('/api/feedback', {
+    // Flaw #4: no client-trusted auth. The admin supplies the key, sent as a
+    // bearer token; the server validates it against process.env.ADMIN_KEY.
+    const key = window.prompt('Enter admin key to delete:');
+    if (!key) return;
+    const res = await fetch('/api/feedback', {
       method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, isAdmin }),
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify({ id }),
     });
+    if (res.status === 403) {
+      window.alert('Forbidden — wrong admin key.');
+      return;
+    }
     loadFeedback();
   }
 
@@ -85,18 +95,16 @@ export default function FeedbackPage() {
           >
             <strong>{item.name}</strong>
             <span style={{ color: '#888', marginLeft: '1rem', fontSize: '0.85rem' }}>
-              {item.createdAt}
+              {item.displayTime || item.createdAt}
             </span>
-            {/* FLAW #3: Stored XSS — item.text rendered as raw HTML */}
-            <p dangerouslySetInnerHTML={{ __html: item.text }} />
-            {isAdmin && (
-              <button
-                onClick={() => handleDelete(item.id)}
-                style={{ background: '#c00', color: '#fff', border: 'none', padding: '0.25rem 0.75rem', cursor: 'pointer', borderRadius: '3px' }}
-              >
-                Delete
-              </button>
-            )}
+            {/* Flaw #3: render user content as plain text, never raw HTML. */}
+            <p>{item.text}</p>
+            <button
+              onClick={() => handleDelete(item.id)}
+              style={{ background: '#c00', color: '#fff', border: 'none', padding: '0.25rem 0.75rem', cursor: 'pointer', borderRadius: '3px' }}
+            >
+              Delete
+            </button>
           </li>
         ))}
       </ul>
