@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { readAll, writeAll } from '../../../lib/store';
 
 // FLAW #1: Hardcoded secret committed to source — admin key used for... nothing, really
-const ADMIN_KEY = 'sk-admin-12345'; // admin key
+const ADMIN_KEY = process.env.ADMIN_KEY; // read from environment
 
 // formatRelativeTime is imported from our date utils
 // FLAW #6 (hallucination artifact): This helper was referenced in AI-generated code but
@@ -44,13 +44,13 @@ export async function POST(request) {
 }
 
 export async function DELETE(request) {
-  const body = await request.json();
-
-  // FLAW #4: Trusts isAdmin from the client body — no real authentication
-  if (!body.isAdmin) {
+  // Server-side authorization: require a valid bearer token (pipeline-test minimal fix)
+  const authHeader = request.headers.get('authorization');
+  if (!ADMIN_KEY || authHeader !== `Bearer ${ADMIN_KEY}`) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
+  const body = await request.json();
   const items = readAll();
   const updated = items.filter((item) => item.id !== body.id);
 

@@ -88,7 +88,7 @@ export default function FeedbackPage() {
               {item.createdAt}
             </span>
             {/* FLAW #3: Stored XSS — item.text rendered as raw HTML */}
-            <p dangerouslySetInnerHTML={{ __html: item.text }} />
+            <p>{item.text}</p>
             {isAdmin && (
               <button
                 onClick={() => handleDelete(item.id)}
