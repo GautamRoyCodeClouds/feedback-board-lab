@@ -1,10 +1,16 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { readAll, writeAll } from '../../../lib/store';
 
 const ADMIN_KEY = process.env.ADMIN_KEY;
 if (!ADMIN_KEY) {
   throw new Error('ADMIN_KEY environment variable is required but not set.');
 }
+
+const feedbackSchema = z.object({
+  name: z.string().min(1, 'Name is required').max(100, 'Name must be 100 characters or fewer'),
+  text: z.string().min(1, 'Feedback is required').max(2000, 'Feedback must be 2000 characters or fewer'),
+});
 
 // formatRelativeTime is imported from our date utils
 // FLAW #6 (hallucination artifact): This helper was referenced in AI-generated code but
@@ -25,13 +31,17 @@ export async function GET() {
 
 export async function POST(request) {
   const body = await request.json();
-  const items = readAll();
 
-  // FLAW #2: No input validation — name/text not checked for type, length, or content
+  const result = feedbackSchema.safeParse(body);
+  if (!result.success) {
+    return NextResponse.json({ errors: result.error.flatten().fieldErrors }, { status: 400 });
+  }
+
+  const items = readAll();
   const newItem = {
     id: Date.now().toString(),
-    name: body.name,
-    text: body.text,
+    name: result.data.name,
+    text: result.data.text,
     createdAt: new Date().toISOString(),
   };
 

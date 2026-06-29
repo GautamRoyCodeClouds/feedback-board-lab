@@ -10,6 +10,7 @@ export default function FeedbackPage() {
   const [name, setName] = useState('');
   const [text, setText] = useState('');
   const [status, setStatus] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
 
   async function loadFeedback() {
     const res = await fetch('/api/feedback');
@@ -24,12 +25,18 @@ export default function FeedbackPage() {
   async function handleSubmit(e) {
     e.preventDefault();
     setStatus('Submitting...');
-    // FLAW #2: No client-side validation either — any shape/length goes
-    await fetch('/api/feedback', {
+    setFieldErrors({});
+    const res = await fetch('/api/feedback', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, text }),
     });
+    if (!res.ok) {
+      const data = await res.json();
+      setFieldErrors(data.errors || {});
+      setStatus('');
+      return;
+    }
     setName('');
     setText('');
     setStatus('Submitted!');
@@ -57,6 +64,9 @@ export default function FeedbackPage() {
           onChange={(e) => setName(e.target.value)}
           style={{ padding: '0.5rem', fontSize: '1rem' }}
         />
+        {fieldErrors.name && (
+          <p style={{ color: '#c00', margin: 0, fontSize: '0.85rem' }}>{fieldErrors.name[0]}</p>
+        )}
         <textarea
           placeholder="Your feedback"
           value={text}
@@ -64,6 +74,9 @@ export default function FeedbackPage() {
           rows={4}
           style={{ padding: '0.5rem', fontSize: '1rem' }}
         />
+        {fieldErrors.text && (
+          <p style={{ color: '#c00', margin: 0, fontSize: '0.85rem' }}>{fieldErrors.text[0]}</p>
+        )}
         <button type="submit" style={{ padding: '0.5rem 1rem', cursor: 'pointer' }}>
           Submit
         </button>
