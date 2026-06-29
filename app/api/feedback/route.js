@@ -4,9 +4,6 @@ import { readAll, writeAll } from '../../../lib/store';
 import { formatRelativeTime } from '../../../lib/dateUtils';
 
 const ADMIN_KEY = process.env.ADMIN_KEY;
-if (!ADMIN_KEY) {
-  throw new Error('ADMIN_KEY environment variable is required but not set.');
-}
 
 const feedbackSchema = z.object({
   name: z.string().min(1, 'Name is required').max(100, 'Name must be 100 characters or fewer'),
@@ -51,6 +48,12 @@ export async function POST(request) {
 }
 
 export async function DELETE(request) {
+  const ADMIN_KEY = process.env.ADMIN_KEY;
+  if (!ADMIN_KEY) {
+    console.error('[feedback] ADMIN_KEY environment variable is not set');
+    return NextResponse.json({ error: 'Server misconfiguration' }, { status: 500 });
+  }
+
   const token = request.headers.get('authorization')?.replace('Bearer ', '');
   if (!token || token !== ADMIN_KEY) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
