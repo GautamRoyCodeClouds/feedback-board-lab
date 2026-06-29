@@ -8,6 +8,7 @@ export default function FeedbackPage() {
   const [text, setText] = useState('');
   const [status, setStatus] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
+  const [submitError, setSubmitError] = useState('');
   const [adminToken, setAdminToken] = useState('');
   const [deleteError, setDeleteError] = useState(null); // { id, message }
 
@@ -25,6 +26,7 @@ export default function FeedbackPage() {
     e.preventDefault();
     setStatus('Submitting...');
     setFieldErrors({});
+    setSubmitError('');
     const res = await fetch('/api/feedback', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -32,8 +34,12 @@ export default function FeedbackPage() {
     });
     if (!res.ok) {
       const data = await res.json();
-      setFieldErrors(data.errors || {});
       setStatus('');
+      if (res.status === 400) {
+        setFieldErrors(data.errors || {});
+      } else {
+        setSubmitError(data.error || 'Something went wrong. Please try again.');
+      }
       return;
     }
     setName('');
@@ -52,8 +58,12 @@ export default function FeedbackPage() {
       },
       body: JSON.stringify({ id }),
     });
-    if (res.status === 403) {
-      setDeleteError({ id, message: 'Invalid admin token.' });
+    if (!res.ok) {
+      const data = await res.json();
+      const message = res.status === 403
+        ? 'Invalid admin token.'
+        : (data.error || 'Something went wrong. Please try again.');
+      setDeleteError({ id, message });
       return;
     }
     loadFeedback();
@@ -87,6 +97,7 @@ export default function FeedbackPage() {
           Submit
         </button>
         {status && <p style={{ color: 'green' }}>{status}</p>}
+        {submitError && <p style={{ color: '#c00', margin: 0, fontSize: '0.85rem' }}>{submitError}</p>}
       </form>
 
       <h2 style={{ marginTop: '2rem' }}>All Feedback</h2>
