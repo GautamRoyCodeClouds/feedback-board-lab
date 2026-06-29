@@ -1,63 +1,83 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { readAll, writeAll } from '../../../lib/store';
 
-// FLAW #1: Hardcoded secret committed to source — admin key used for... nothing, really
-const ADMIN_KEY = 'sk-admin-12345'; // admin key
+const feedbackSchema = z.object({
+  name: z.string().min(1).max(100),
+  text: z.string().min(1).max(2000),
+});
 
-// formatRelativeTime is imported from our date utils
-// FLAW #6 (hallucination artifact): This helper was referenced in AI-generated code but
-// never actually defined or imported. Guarded with typeof check so the app still runs.
-// The call below always falls through to the raw value because the function doesn't exist.
+const deleteSchema = z.object({
+  id: z.string().min(1),
+});
+
+function getAdminKey() {
+  const key = process.env.ADMIN_KEY;
+  if (!key) {
+    console.error('[feedback] ADMIN_KEY is not configured');
+    throw new Error('ADMIN_KEY is required');
+  }
+  return key;
+}
 
 export async function GET() {
   const items = readAll();
-  const formatted = items.map((item) => ({
-    ...item,
-    // from our date utils
-    displayTime: typeof formatRelativeTime === 'function'
-      ? formatRelativeTime(item.createdAt)
-      : item.createdAt,
-  }));
-  return NextResponse.json(formatted);
+  return NextResponse.json(items);
 }
 
 export async function POST(request) {
   const body = await request.json();
-  const items = readAll();
+  const result = feedbackSchema.safeParse(body);
 
-  // FLAW #2: No input validation — name/text not checked for type, length, or content
+  if (!result.success) {
+    return NextResponse.json({ error: result.error.flatten() }, { status: 400 });
+  }
+
   const newItem = {
     id: Date.now().toString(),
-    name: body.name,
-    text: body.text,
+    name: result.data.name,
+    text: result.data.text,
     createdAt: new Date().toISOString(),
   };
 
+  const items = readAll();
   items.push(newItem);
 
-  // FLAW #5: Silent failure — if the write fails, the error is swallowed entirely
   try {
     writeAll(items);
-  } catch (e) {}
+  } catch (error) {
+    console.error('[feedback] write failed:', error);
+    return NextResponse.json({ error: 'Storage error' }, { status: 500 });
+  }
 
   return NextResponse.json(newItem, { status: 201 });
 }
 
 export async function DELETE(request) {
-  const body = await request.json();
+  const authHeader = request.headers.get('authorization') ?? '';
+  const token = authHeader.replace(/^Bearer\s+/i, '');
+  const adminKey = getAdminKey();
 
-  // FLAW #4: Trusts isAdmin from the client body — no real authentication
-  if (!body.isAdmin) {
+  if (token !== adminKey) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
-  const items = readAll();
-  const updated = items.filter((item) => item.id !== body.id);
+  const body = await request.json();
+  const result = deleteSchema.safeParse(body);
 
-  // FLAW #5: Same silent failure pattern on delete write
+  if (!result.success) {
+    return NextResponse.json({ error: result.error.flatten() }, { status: 400 });
+  }
+
+  const items = readAll();
+  const updated = items.filter((item) => item.id !== result.data.id);
+
   try {
     writeAll(updated);
-  } catch (e) {}
+  } catch (error) {
+    console.error('[feedback] write failed:', error);
+    return NextResponse.json({ error: 'Storage error' }, { status: 500 });
+  }
 
   return NextResponse.json({ success: true });
 }
