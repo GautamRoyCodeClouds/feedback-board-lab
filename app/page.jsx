@@ -2,14 +2,13 @@
 
 import { useState, useEffect } from 'react';
 
-// FLAW #4: Authorization decided entirely on the client — anyone can flip this to true
-const isAdmin = true;
-
 export default function FeedbackPage() {
   const [feedbackList, setFeedbackList] = useState([]);
   const [name, setName] = useState('');
   const [text, setText] = useState('');
   const [status, setStatus] = useState('');
+  const [adminKey, setAdminKey] = useState('');
+  const [deleteError, setDeleteError] = useState('');
 
   async function loadFeedback() {
     const res = await fetch('/api/feedback');
@@ -24,32 +23,62 @@ export default function FeedbackPage() {
   async function handleSubmit(e) {
     e.preventDefault();
     setStatus('Submitting...');
-    // FLAW #2: No client-side validation either — any shape/length goes
-    await fetch('/api/feedback', {
+    const res = await fetch('/api/feedback', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, text }),
     });
-    setName('');
-    setText('');
-    setStatus('Submitted!');
-    loadFeedback();
+    if (res.ok) {
+      setName('');
+      setText('');
+      setStatus('Submitted!');
+      loadFeedback();
+    } else {
+      const err = await res.json();
+      setStatus(`Error: ${err.error || 'Failed to submit'}`);
+    }
   }
 
   async function handleDelete(id) {
-    // FLAW #4: Sends isAdmin from client; server trusts it without real auth
-    await fetch('/api/feedback', {
+    setDeleteError('');
+    // FIX #4: Send credentials in the Authorization header; server validates server-side.
+    const res = await fetch('/api/feedback', {
       method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, isAdmin }),
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminKey}`,
+      },
+      body: JSON.stringify({ id }),
     });
-    loadFeedback();
+    if (res.ok) {
+      loadFeedback();
+    } else {
+      setDeleteError('Delete failed: invalid admin key.');
+    }
   }
 
   return (
     <div>
+      {/* FIX #4: Admin key lives server-side; UI asks for it rather than hard-coding isAdmin = true */}
+      <details style={{ marginBottom: '1.5rem', maxWidth: '500px' }}>
+        <summary style={{ cursor: 'pointer', fontWeight: 'bold' }}>Admin</summary>
+        <div style={{ marginTop: '0.5rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+          <input
+            type="password"
+            placeholder="Admin key"
+            value={adminKey}
+            onChange={(e) => setAdminKey(e.target.value)}
+            style={{ padding: '0.5rem', fontSize: '1rem' }}
+          />
+          {deleteError && <p style={{ color: 'red', margin: 0 }}>{deleteError}</p>}
+        </div>
+      </details>
+
       <h2>Submit Feedback</h2>
-      <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', maxWidth: '500px' }}>
+      <form
+        onSubmit={handleSubmit}
+        style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', maxWidth: '500px' }}
+      >
         <input
           type="text"
           placeholder="Your name"
@@ -67,7 +96,11 @@ export default function FeedbackPage() {
         <button type="submit" style={{ padding: '0.5rem 1rem', cursor: 'pointer' }}>
           Submit
         </button>
-        {status && <p style={{ color: 'green' }}>{status}</p>}
+        {status && (
+          <p style={{ color: status.startsWith('Error') ? 'red' : 'green', margin: 0 }}>
+            {status}
+          </p>
+        )}
       </form>
 
       <h2 style={{ marginTop: '2rem' }}>All Feedback</h2>
@@ -85,14 +118,21 @@ export default function FeedbackPage() {
           >
             <strong>{item.name}</strong>
             <span style={{ color: '#888', marginLeft: '1rem', fontSize: '0.85rem' }}>
-              {item.createdAt}
+              {item.displayTime || item.createdAt}
             </span>
-            {/* FLAW #3: Stored XSS — item.text rendered as raw HTML */}
-            <p dangerouslySetInnerHTML={{ __html: item.text }} />
-            {isAdmin && (
+            {/* FIX #3: Render as plain text — never interpret user content as HTML */}
+            <p>{item.text}</p>
+            {adminKey && (
               <button
                 onClick={() => handleDelete(item.id)}
-                style={{ background: '#c00', color: '#fff', border: 'none', padding: '0.25rem 0.75rem', cursor: 'pointer', borderRadius: '3px' }}
+                style={{
+                  background: '#c00',
+                  color: '#fff',
+                  border: 'none',
+                  padding: '0.25rem 0.75rem',
+                  cursor: 'pointer',
+                  borderRadius: '3px',
+                }}
               >
                 Delete
               </button>
