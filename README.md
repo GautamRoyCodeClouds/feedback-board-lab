@@ -43,6 +43,7 @@ You will make changes, so work on **your own copy**:
 Requires **Node.js >= 18**.
 
 ```bash
+cp .env.example .env.local   # then edit .env.local and set ADMIN_KEY
 npm install
 npm run dev
 ```

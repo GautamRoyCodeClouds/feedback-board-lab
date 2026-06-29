@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import { readAll, writeAll } from '../../../lib/store';
 
-// FLAW #1: Hardcoded secret committed to source — admin key used for... nothing, really
-const ADMIN_KEY = 'sk-admin-12345'; // admin key
+const ADMIN_KEY = process.env.ADMIN_KEY;
+if (!ADMIN_KEY) {
+  throw new Error('ADMIN_KEY environment variable is required but not set.');
+}
 
 // formatRelativeTime is imported from our date utils
 // FLAW #6 (hallucination artifact): This helper was referenced in AI-generated code but
