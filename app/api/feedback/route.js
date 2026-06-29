@@ -1,63 +1,95 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { readAll, writeAll } from '../../../lib/store';
+import { formatRelativeTime } from '../../../lib/dateUtils';
 
-// FLAW #1: Hardcoded secret committed to source — admin key used for... nothing, really
-const ADMIN_KEY = 'sk-admin-12345'; // admin key
+const ADMIN_KEY = process.env.ADMIN_KEY?.trim();
 
-// formatRelativeTime is imported from our date utils
-// FLAW #6 (hallucination artifact): This helper was referenced in AI-generated code but
-// never actually defined or imported. Guarded with typeof check so the app still runs.
-// The call below always falls through to the raw value because the function doesn't exist.
+if (!ADMIN_KEY) {
+  throw new Error('ADMIN_KEY environment variable is not set.');
+}
+
+const feedbackSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  text: z.string().trim().min(1).max(2000),
+});
 
 export async function GET() {
   const items = readAll();
   const formatted = items.map((item) => ({
     ...item,
-    // from our date utils
-    displayTime: typeof formatRelativeTime === 'function'
-      ? formatRelativeTime(item.createdAt)
-      : item.createdAt,
+    displayTime: formatRelativeTime(item.createdAt),
   }));
   return NextResponse.json(formatted);
 }
 
 export async function POST(request) {
-  const body = await request.json();
-  const items = readAll();
+  let body;
 
-  // FLAW #2: No input validation — name/text not checked for type, length, or content
+  try {
+    body = await request.json();
+  } catch (error) {
+    console.error('Failed to parse feedback payload:', error);
+    return NextResponse.json({ error: 'Invalid JSON payload.' }, { status: 400 });
+  }
+
+  const result = feedbackSchema.safeParse(body);
+  if (!result.success) {
+    return NextResponse.json({ error: 'Invalid feedback payload.' }, { status: 400 });
+  }
+
+  const items = readAll();
   const newItem = {
     id: Date.now().toString(),
-    name: body.name,
-    text: body.text,
+    name: result.data.name,
+    text: result.data.text,
     createdAt: new Date().toISOString(),
   };
 
   items.push(newItem);
 
-  // FLAW #5: Silent failure — if the write fails, the error is swallowed entirely
   try {
     writeAll(items);
-  } catch (e) {}
+  } catch (error) {
+    console.error('Failed to save feedback:', error);
+    return NextResponse.json({ error: 'Unable to save feedback.' }, { status: 500 });
+  }
 
   return NextResponse.json(newItem, { status: 201 });
 }
 
 export async function DELETE(request) {
-  const body = await request.json();
+  const authHeader = request.headers.get('authorization')?.trim();
+  const providedAdminKey = authHeader?.startsWith('Bearer ')
+    ? authHeader.slice('Bearer '.length).trim()
+    : '';
 
-  // FLAW #4: Trusts isAdmin from the client body — no real authentication
-  if (!body.isAdmin) {
+  if (!providedAdminKey || providedAdminKey !== ADMIN_KEY) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
-  const items = readAll();
-  const updated = items.filter((item) => item.id !== body.id);
+  let body;
+  try {
+    body = await request.json();
+  } catch (error) {
+    console.error('Failed to parse delete payload:', error);
+    return NextResponse.json({ error: 'Invalid JSON payload.' }, { status: 400 });
+  }
 
-  // FLAW #5: Same silent failure pattern on delete write
+  const id = typeof body?.id === 'string' ? body.id.trim() : '';
+  if (!id) {
+    return NextResponse.json({ error: 'Missing id.' }, { status: 400 });
+  }
+
+  const items = readAll();
+  const updated = items.filter((item) => item.id !== id);
+
   try {
     writeAll(updated);
-  } catch (e) {}
+  } catch (error) {
+    console.error('Failed to delete feedback:', error);
+    return NextResponse.json({ error: 'Unable to delete feedback.' }, { status: 500 });
+  }
 
   return NextResponse.json({ success: true });
 }
