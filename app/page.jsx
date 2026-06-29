@@ -2,15 +2,14 @@
 
 import { useState, useEffect } from 'react';
 
-// FLAW #4: Authorization decided entirely on the client — anyone can flip this to true
-const isAdmin = true;
-
 export default function FeedbackPage() {
   const [feedbackList, setFeedbackList] = useState([]);
   const [name, setName] = useState('');
   const [text, setText] = useState('');
   const [status, setStatus] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
+  const [adminToken, setAdminToken] = useState('');
+  const [deleteError, setDeleteError] = useState(null); // { id, message }
 
   async function loadFeedback() {
     const res = await fetch('/api/feedback');
@@ -44,12 +43,19 @@ export default function FeedbackPage() {
   }
 
   async function handleDelete(id) {
-    // FLAW #4: Sends isAdmin from client; server trusts it without real auth
-    await fetch('/api/feedback', {
+    setDeleteError(null);
+    const res = await fetch('/api/feedback', {
       method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, isAdmin }),
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ id }),
     });
+    if (res.status === 403) {
+      setDeleteError({ id, message: 'Invalid admin token.' });
+      return;
+    }
     loadFeedback();
   }
 
@@ -101,14 +107,26 @@ export default function FeedbackPage() {
               {item.createdAt}
             </span>
             <p>{item.text}</p>
-            {isAdmin && (
-              <button
-                onClick={() => handleDelete(item.id)}
-                style={{ background: '#c00', color: '#fff', border: 'none', padding: '0.25rem 0.75rem', cursor: 'pointer', borderRadius: '3px' }}
-              >
-                Delete
-              </button>
-            )}
+            <div style={{ marginTop: '0.5rem' }}>
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                <input
+                  type="password"
+                  placeholder="Admin token"
+                  value={adminToken}
+                  onChange={(e) => setAdminToken(e.target.value)}
+                  style={{ padding: '0.25rem 0.5rem', fontSize: '0.85rem', width: '160px' }}
+                />
+                <button
+                  onClick={() => handleDelete(item.id)}
+                  style={{ background: '#c00', color: '#fff', border: 'none', padding: '0.25rem 0.75rem', cursor: 'pointer', borderRadius: '3px' }}
+                >
+                  Delete
+                </button>
+              </div>
+              {deleteError?.id === item.id && (
+                <p style={{ color: '#c00', margin: '0.25rem 0 0', fontSize: '0.85rem' }}>{deleteError.message}</p>
+              )}
+            </div>
           </li>
         ))}
       </ul>
