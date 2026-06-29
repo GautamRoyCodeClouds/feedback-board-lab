@@ -115,7 +115,7 @@ export default function FeedbackPage() {
           >
             <strong>{item.name}</strong>
             <span style={{ color: '#888', marginLeft: '1rem', fontSize: '0.85rem' }}>
-              {item.createdAt}
+              {item.displayTime}
             </span>
             <p>{item.text}</p>
             <div style={{ marginTop: '0.5rem' }}>
