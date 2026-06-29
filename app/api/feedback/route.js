@@ -1,63 +1,104 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { formatRelativeTime } from '../../../lib/dateUtils';
 import { readAll, writeAll } from '../../../lib/store';
 
-// FLAW #1: Hardcoded secret committed to source — admin key used for... nothing, really
-const ADMIN_KEY = 'sk-admin-12345'; // admin key
+const feedbackSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  text: z.string().trim().min(1).max(2000),
+});
 
-// formatRelativeTime is imported from our date utils
-// FLAW #6 (hallucination artifact): This helper was referenced in AI-generated code but
-// never actually defined or imported. Guarded with typeof check so the app still runs.
-// The call below always falls through to the raw value because the function doesn't exist.
+const deleteSchema = z.object({
+  id: z.string().min(1),
+});
+
+function getAdminKey() {
+  const adminKey = process.env.ADMIN_KEY;
+
+  if (!adminKey) {
+    throw new Error('ADMIN_KEY environment variable is required');
+  }
+
+  return adminKey;
+}
+
+function isAuthorized(request) {
+  const authorization = request.headers.get('authorization');
+  const adminKey = getAdminKey();
+
+  return authorization === adminKey || authorization === `Bearer ${adminKey}`;
+}
+
+function logError(message, error) {
+  console.error(message, error);
+}
 
 export async function GET() {
-  const items = readAll();
-  const formatted = items.map((item) => ({
-    ...item,
-    // from our date utils
-    displayTime: typeof formatRelativeTime === 'function'
-      ? formatRelativeTime(item.createdAt)
-      : item.createdAt,
-  }));
-  return NextResponse.json(formatted);
+  try {
+    const items = readAll();
+    const formatted = items.map((item) => ({
+      ...item,
+      displayTime: formatRelativeTime(item.createdAt),
+    }));
+
+    return NextResponse.json(formatted);
+  } catch (error) {
+    logError('Failed to read feedback', error);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  }
 }
 
 export async function POST(request) {
-  const body = await request.json();
-  const items = readAll();
-
-  // FLAW #2: No input validation — name/text not checked for type, length, or content
-  const newItem = {
-    id: Date.now().toString(),
-    name: body.name,
-    text: body.text,
-    createdAt: new Date().toISOString(),
-  };
-
-  items.push(newItem);
-
-  // FLAW #5: Silent failure — if the write fails, the error is swallowed entirely
   try {
-    writeAll(items);
-  } catch (e) {}
+    const body = await request.json();
+    const result = feedbackSchema.safeParse(body);
 
-  return NextResponse.json(newItem, { status: 201 });
+    if (!result.success) {
+      return NextResponse.json({ error: 'Invalid feedback input' }, { status: 400 });
+    }
+
+    const items = readAll();
+    const newItem = {
+      id: Date.now().toString(),
+      ...result.data,
+      createdAt: new Date().toISOString(),
+    };
+
+    items.push(newItem);
+    writeAll(items);
+
+    return NextResponse.json(newItem, { status: 201 });
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
+    }
+
+    logError('Failed to create feedback', error);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  }
 }
 
 export async function DELETE(request) {
-  const body = await request.json();
-
-  // FLAW #4: Trusts isAdmin from the client body — no real authentication
-  if (!body.isAdmin) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-  }
-
-  const items = readAll();
-  const updated = items.filter((item) => item.id !== body.id);
-
-  // FLAW #5: Same silent failure pattern on delete write
   try {
-    writeAll(updated);
-  } catch (e) {}
+    if (!isAuthorized(request)) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
 
-  return NextResponse.json({ success: true });
+    const body = await request.json();
+    const result = deleteSchema.safeParse(body);
+
+    if (!result.success) {
+      return NextResponse.json({ error: 'Invalid delete input' }, { status: 400 });
+    }
+
+    const items = readAll();
+    const updated = items.filter((item) => item.id !== result.data.id);
+
+    writeAll(updated);
+
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    logError('Failed to delete feedback', error);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  }
 }
