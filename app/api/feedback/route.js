@@ -1,63 +1,107 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { readAll, writeAll } from '../../../lib/store';
+import { formatRelativeTime } from '../../../lib/dateUtils';
 
-// FLAW #1: Hardcoded secret committed to source — admin key used for... nothing, really
-const ADMIN_KEY = 'sk-admin-12345'; // admin key
+// FIX #1: No more hardcoded secret — read from environment variable.
+// Fail loudly at request time if the variable is not configured.
+function getAdminKey() {
+  const key = process.env.ADMIN_KEY;
+  if (!key) {
+    throw new Error('ADMIN_KEY environment variable is not set. Add it to .env.local.');
+  }
+  return key;
+}
 
-// formatRelativeTime is imported from our date utils
-// FLAW #6 (hallucination artifact): This helper was referenced in AI-generated code but
-// never actually defined or imported. Guarded with typeof check so the app still runs.
-// The call below always falls through to the raw value because the function doesn't exist.
+// FIX #2: Zod schema — validated before anything is written to storage.
+const feedbackSchema = z.object({
+  name: z.string().min(1, 'Name is required').max(100, 'Name must be 100 characters or fewer'),
+  text: z.string().min(1, 'Feedback text is required').max(2000, 'Feedback must be 2000 characters or fewer'),
+});
 
 export async function GET() {
   const items = readAll();
+  // FIX #6: formatRelativeTime now exists in lib/dateUtils.js — no more hallucination guard needed.
   const formatted = items.map((item) => ({
     ...item,
-    // from our date utils
-    displayTime: typeof formatRelativeTime === 'function'
-      ? formatRelativeTime(item.createdAt)
-      : item.createdAt,
+    displayTime: formatRelativeTime(item.createdAt),
   }));
   return NextResponse.json(formatted);
 }
 
 export async function POST(request) {
-  const body = await request.json();
-  const items = readAll();
+  // FIX #2: Parse and validate input with Zod before touching storage.
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+  }
 
-  // FLAW #2: No input validation — name/text not checked for type, length, or content
+  const result = feedbackSchema.safeParse(body);
+  if (!result.success) {
+    return NextResponse.json({ error: result.error.flatten() }, { status: 400 });
+  }
+
+  const { name, text } = result.data; // only store validated data
   const newItem = {
     id: Date.now().toString(),
-    name: body.name,
-    text: body.text,
+    name,
+    text,
     createdAt: new Date().toISOString(),
   };
 
+  const items = readAll();
   items.push(newItem);
 
-  // FLAW #5: Silent failure — if the write fails, the error is swallowed entirely
+  // FIX #5: Log errors and return 500 — never claim success on a failed write.
   try {
     writeAll(items);
-  } catch (e) {}
+  } catch (err) {
+    console.error('[feedback] POST write failed:', err);
+    return NextResponse.json({ error: 'Storage error' }, { status: 500 });
+  }
 
   return NextResponse.json(newItem, { status: 201 });
 }
 
 export async function DELETE(request) {
-  const body = await request.json();
+  // FIX #4: Authorization enforced server-side via Authorization header.
+  // We never trust anything the client sends in the body.
+  let adminKey;
+  try {
+    adminKey = getAdminKey();
+  } catch (err) {
+    console.error('[feedback] ADMIN_KEY missing:', err.message);
+    return NextResponse.json({ error: 'Server misconfiguration' }, { status: 500 });
+  }
 
-  // FLAW #4: Trusts isAdmin from the client body — no real authentication
-  if (!body.isAdmin) {
+  const token = request.headers.get('authorization')?.replace('Bearer ', '').trim();
+  if (!token || token !== adminKey) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+  }
+
+  if (!body.id || typeof body.id !== 'string') {
+    return NextResponse.json({ error: 'Missing or invalid id' }, { status: 400 });
   }
 
   const items = readAll();
   const updated = items.filter((item) => item.id !== body.id);
 
-  // FLAW #5: Same silent failure pattern on delete write
+  // FIX #5: Same pattern — log the error, return 500, never swallow it.
   try {
     writeAll(updated);
-  } catch (e) {}
+  } catch (err) {
+    console.error('[feedback] DELETE write failed:', err);
+    return NextResponse.json({ error: 'Storage error' }, { status: 500 });
+  }
 
   return NextResponse.json({ success: true });
 }
