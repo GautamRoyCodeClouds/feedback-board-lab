@@ -47,10 +47,12 @@ export async function POST(request) {
 
   items.push(newItem);
 
-  // FLAW #5: Silent failure — if the write fails, the error is swallowed entirely
   try {
     writeAll(items);
-  } catch (e) {}
+  } catch (err) {
+    console.error('[feedback] write failed:', err);
+    return NextResponse.json({ error: 'Storage error' }, { status: 500 });
+  }
 
   return NextResponse.json(newItem, { status: 201 });
 }
@@ -65,10 +67,12 @@ export async function DELETE(request) {
   const items = readAll();
   const updated = items.filter((item) => item.id !== body.id);
 
-  // FLAW #5: Same silent failure pattern on delete write
   try {
     writeAll(updated);
-  } catch (e) {}
+  } catch (err) {
+    console.error('[feedback] delete write failed:', err);
+    return NextResponse.json({ error: 'Storage error' }, { status: 500 });
+  }
 
   return NextResponse.json({ success: true });
 }
