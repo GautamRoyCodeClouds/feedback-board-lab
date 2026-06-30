@@ -64,20 +64,21 @@ export async function POST(request) {
 }
 
 export async function DELETE(request) {
-  const body = await request.json();
-
-  // FLAW #4: Trusts isAdmin from the client body — no real authentication
-  if (!body.isAdmin) {
+  const authHeader = request.headers.get('authorization');
+  if (!authHeader || authHeader !== `Bearer ${getAdminKey()}`) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
+  const body = await request.json();
   const items = readAll();
   const updated = items.filter((item) => item.id !== body.id);
 
   // FLAW #5: Same silent failure pattern on delete write
   try {
     writeAll(updated);
-  } catch (e) {}
+  } catch (e) {
+    return NextResponse.json({ error: 'Failed to delete feedback' }, { status: 500 });
+  }
 
   return NextResponse.json({ success: true });
 }
