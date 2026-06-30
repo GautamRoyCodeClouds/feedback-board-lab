@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { readAll, writeAll } from '../../../lib/store';
 
 function getAdminKey() {
@@ -8,6 +9,11 @@ function getAdminKey() {
   }
   return key;
 }
+
+const feedbackSchema = z.object({
+  name: z.string().min(1, 'Name is required').max(100),
+  text: z.string().min(1, 'Feedback text is required').max(2000),
+});
 
 // formatRelativeTime is imported from our date utils
 // FLAW #6 (hallucination artifact): This helper was referenced in AI-generated code but
@@ -28,13 +34,20 @@ export async function GET() {
 
 export async function POST(request) {
   const body = await request.json();
-  const items = readAll();
 
-  // FLAW #2: No input validation — name/text not checked for type, length, or content
+  const parseResult = feedbackSchema.safeParse(body);
+  if (!parseResult.success) {
+    return NextResponse.json(
+      { error: 'Invalid input', details: parseResult.error.errors },
+      { status: 400 }
+    );
+  }
+
+  const items = readAll();
   const newItem = {
     id: Date.now().toString(),
-    name: body.name,
-    text: body.text,
+    name: parseResult.data.name,
+    text: parseResult.data.text,
     createdAt: new Date().toISOString(),
   };
 
@@ -43,7 +56,9 @@ export async function POST(request) {
   // FLAW #5: Silent failure — if the write fails, the error is swallowed entirely
   try {
     writeAll(items);
-  } catch (e) {}
+  } catch (e) {
+    return NextResponse.json({ error: 'Failed to save feedback' }, { status: 500 });
+  }
 
   return NextResponse.json(newItem, { status: 201 });
 }
