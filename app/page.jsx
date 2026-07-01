@@ -21,13 +21,28 @@ export default function FeedbackPage() {
 
   async function handleSubmit(e) {
     e.preventDefault();
+
+    const trimmedName = name.trim();
+    const trimmedText = text.trim();
+
+    if (!trimmedName || !trimmedText) {
+      setStatus('Please enter both a name and feedback message.');
+      return;
+    }
+
     setStatus('Submitting...');
-    // FLAW #2: No client-side validation either — any shape/length goes
-    await fetch('/api/feedback', {
+    const response = await fetch('/api/feedback', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, text }),
+      body: JSON.stringify({ name: trimmedName, text: trimmedText }),
     });
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => null);
+      setStatus(error?.error || 'Submission failed. Please try again.');
+      return;
+    }
+
     setName('');
     setText('');
     setStatus('Submitted!');
@@ -99,7 +114,7 @@ export default function FeedbackPage() {
           >
             <strong>{item.name}</strong>
             <span style={{ color: '#888', marginLeft: '1rem', fontSize: '0.85rem' }}>
-              {item.createdAt}
+              {item.displayTime ?? item.createdAt}
             </span>
             <p>{item.text}</p>
             <button

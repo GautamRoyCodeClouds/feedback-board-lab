@@ -4,10 +4,7 @@ import { readAll, writeAll } from '../../../lib/store';
 
 function getAdminKey() {
   const key = process.env.ADMIN_KEY;
-  if (!key) {
-    throw new Error('Missing required ADMIN_KEY environment variable');
-  }
-  return key;
+  return key || null;
 }
 
 const feedbackSchema = z.object({
@@ -15,19 +12,34 @@ const feedbackSchema = z.object({
   text: z.string().min(1, 'Feedback text is required').max(2000),
 });
 
-// formatRelativeTime is imported from our date utils
-// FLAW #6 (hallucination artifact): This helper was referenced in AI-generated code but
-// never actually defined or imported. Guarded with typeof check so the app still runs.
-// The call below always falls through to the raw value because the function doesn't exist.
+function formatRelativeTime(timestamp) {
+  const date = new Date(timestamp);
+  const now = new Date();
+  const seconds = Math.floor((now.getTime() - date.getTime()) / 1000);
+
+  if (Number.isNaN(seconds) || seconds < 0) {
+    return timestamp;
+  }
+  if (seconds < 60) {
+    return 'just now';
+  }
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) {
+    return `${minutes}m ago`;
+  }
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    return `${hours}h ago`;
+  }
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+}
 
 export async function GET() {
   const items = readAll();
   const formatted = items.map((item) => ({
     ...item,
-    // from our date utils
-    displayTime: typeof formatRelativeTime === 'function'
-      ? formatRelativeTime(item.createdAt)
-      : item.createdAt,
+    displayTime: formatRelativeTime(item.createdAt),
   }));
   return NextResponse.json(formatted);
 }
@@ -38,7 +50,7 @@ export async function POST(request) {
   const parseResult = feedbackSchema.safeParse(body);
   if (!parseResult.success) {
     return NextResponse.json(
-      { error: 'Invalid input', details: parseResult.error.errors },
+      { error: 'Invalid input', details: parseResult.error.issues },
       { status: 400 }
     );
   }
@@ -53,10 +65,11 @@ export async function POST(request) {
 
   items.push(newItem);
 
-  // FLAW #5: Silent failure — if the write fails, the error is swallowed entirely
+  // Log write errors and return 500 so the client does not get a false success response.
   try {
     writeAll(items);
   } catch (e) {
+    console.error('Failed to save feedback:', e);
     return NextResponse.json({ error: 'Failed to save feedback' }, { status: 500 });
   }
 
@@ -65,7 +78,9 @@ export async function POST(request) {
 
 export async function DELETE(request) {
   const authHeader = request.headers.get('authorization');
-  if (!authHeader || authHeader !== `Bearer ${getAdminKey()}`) {
+  const adminKey = getAdminKey();
+
+  if (!adminKey || authHeader !== `Bearer ${adminKey}`) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
@@ -73,10 +88,11 @@ export async function DELETE(request) {
   const items = readAll();
   const updated = items.filter((item) => item.id !== body.id);
 
-  // FLAW #5: Same silent failure pattern on delete write
+  // Log write errors and return 500 so the client does not get a false success response.
   try {
     writeAll(updated);
   } catch (e) {
+    console.error('Failed to delete feedback:', e);
     return NextResponse.json({ error: 'Failed to delete feedback' }, { status: 500 });
   }
 
