@@ -2,8 +2,6 @@
 
 import { useState, useEffect } from 'react';
 
-// FLAW #4: Authorization decided entirely on the client — anyone can flip this to true
-const isAdmin = true;
 
 export default function FeedbackPage() {
   const [feedbackList, setFeedbackList] = useState([]);
@@ -37,11 +35,16 @@ export default function FeedbackPage() {
   }
 
   async function handleDelete(id) {
-    // FLAW #4: Sends isAdmin from client; server trusts it without real auth
+    const adminKey = prompt('Please enter admin key:');
+    if (!adminKey) return;
+
     await fetch('/api/feedback', {
       method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, isAdmin }),
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${adminKey}`
+      },
+      body: JSON.stringify({ id }),
     });
     loadFeedback();
   }
@@ -88,15 +91,13 @@ export default function FeedbackPage() {
               {item.createdAt}
             </span>
             {/* FLAW #3: Stored XSS — item.text rendered as raw HTML */}
-            <p dangerouslySetInnerHTML={{ __html: item.text }} />
-            {isAdmin && (
-              <button
-                onClick={() => handleDelete(item.id)}
-                style={{ background: '#c00', color: '#fff', border: 'none', padding: '0.25rem 0.75rem', cursor: 'pointer', borderRadius: '3px' }}
-              >
-                Delete
-              </button>
-            )}
+            <p>{item.text}</p>
+            <button
+              onClick={() => handleDelete(item.id)}
+              style={{ background: '#c00', color: '#fff', border: 'none', padding: '0.25rem 0.75rem', cursor: 'pointer', borderRadius: '3px' }}
+            >
+              Delete
+            </button>
           </li>
         ))}
       </ul>
